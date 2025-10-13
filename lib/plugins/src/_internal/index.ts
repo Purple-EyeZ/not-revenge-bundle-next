@@ -14,10 +14,10 @@ import {
 import {
     addPluginApiDecorator,
     decoratePluginApi,
+    pApis,
     pDecoratorsInit,
     pDecoratorsPreInit,
     pDecoratorsStart,
-    pImplicitDeps,
 } from './decorators'
 import {
     computePendingNodes,
@@ -58,9 +58,10 @@ export const InternalPluginFlags = {
      */
     Essential: 1 << 1,
     /**
-     * Marks the plugin as a dependency of all other plugins.
+     * Marks the plugin as an API plugin, which decorates all other plugins.
+     * API plugins themselves won't be decorated by other API plugins unless explicitly declared in dependencies.
      */
-    ImplicitDependency: 1 << 2,
+    API: 1 << 2,
 }
 
 export interface InternalPluginMeta {
@@ -159,9 +160,9 @@ export function registerPlugin<O extends PluginApiExtensionsOptions>(
     pMetadata.set(plugin, meta)
     pList.set(manifest.id, plugin)
 
-    if (iflags & InternalPluginFlags.ImplicitDependency) {
+    if (iflags & InternalPluginFlags.API) {
         pLeafOrSingleNodes.add(plugin)
-        pImplicitDeps.add(plugin)
+        pApis.add(plugin)
     }
     // Only add to pending if the plugin is enabled
     else if (isPluginEnabled(plugin)) pPending.add(plugin)
@@ -215,6 +216,10 @@ export function isPluginEssential({ iflags }: InternalPluginMeta): boolean {
 
 export function isPluginInternal({ iflags }: InternalPluginMeta): boolean {
     return Boolean(iflags & InternalPluginFlags.Internal)
+}
+
+export function isPluginErrored(plugin: AnyPlugin) {
+    return Boolean(plugin.flags & Flag.Errored)
 }
 
 function guardPluginEnabled(plugin: AnyPlugin) {
@@ -404,11 +409,13 @@ export async function preInitPlugin(plugin: AnyPlugin) {
         } catch (e) {
             await handleError(e)
         } finally {
-            plugin.status |= Status.PreInited
             plugin.status &= ~Status.PreIniting
         }
     } finally {
-        pEmitter.emit('preInited', plugin)
+        if (!isPluginErrored(plugin)) {
+            plugin.status |= Status.PreInited
+            pEmitter.emit('preInited', plugin)
+        }
     }
 }
 
@@ -445,11 +452,13 @@ export async function initPlugin(plugin: AnyPlugin) {
         } catch (e) {
             await handleError(e)
         } finally {
-            plugin.status |= Status.Inited
             plugin.status &= ~Status.Initing
         }
     } finally {
-        pEmitter.emit('inited', plugin)
+        if (!isPluginErrored(plugin)) {
+            plugin.status |= Status.Inited
+            pEmitter.emit('inited', plugin)
+        }
     }
 }
 
@@ -485,11 +494,13 @@ export async function startPlugin(plugin: AnyPlugin) {
         } catch (e) {
             await handleError(e)
         } finally {
-            plugin.status |= Status.Started
             plugin.status &= ~Status.Starting
         }
     } finally {
-        pEmitter.emit('started', plugin)
+        if (!isPluginErrored(plugin)) {
+            plugin.status |= Status.Started
+            pEmitter.emit('started', plugin)
+        }
     }
 }
 
@@ -517,7 +528,7 @@ export async function stopPlugin(plugin: AnyPlugin) {
     // Wait for in-progress lifecycles to finish or timeout
     if (plugin.status & (Status.PreIniting | Status.Initing | Status.Starting))
         await Promise.race([
-            Promise.all(promises),
+            !isPluginErrored(plugin) && Promise.all(promises),
             sleepReject(
                 MaxWaitTime,
                 'Plugin lifecycles timed out, force stopping',
