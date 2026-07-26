@@ -25,7 +25,7 @@
   "private": true,
   "scripts": {
     "build": "bun --bun run scripts/build.ts",
-    "dev": "bun --bun run scripts/dev.ts",
+    "dev": "bun --bun run scripts/dev.ts --lan",
     "types": "bun --bun run scripts/types.ts"
   },
   "trustedDependencies": [
